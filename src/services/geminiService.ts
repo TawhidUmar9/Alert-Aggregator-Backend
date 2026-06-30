@@ -27,5 +27,9 @@ export async function processLogWithGemini(cleanPayload: string) {
     }
   });
 
-  return JSON.parse(response.text);
+  const text = response.text;
+  if (!text) {
+    throw new Error('Gemini returned an empty response — possible safety filter or API issue');
+  }
+  return JSON.parse(text);
 }

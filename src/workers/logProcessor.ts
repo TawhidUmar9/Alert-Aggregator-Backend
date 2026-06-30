@@ -1,7 +1,35 @@
+import { z } from 'zod';
 import { supabase } from '../config/supabase';
 import { processLogWithGemini } from '../services/geminiService';
 
 const PROCESS_INTERVAL_MS = 5000;
+
+// Runtime validation schema — acts as a second safety net after Gemini's responseSchema
+const AlertSchema = z.object({
+  title: z.string().min(1, 'Title cannot be empty'),
+  severity: z.enum(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']),
+  summary: z.string().min(1, 'Summary cannot be empty'),
+  remediation: z.string().min(1, 'Remediation cannot be empty'),
+  action_code: z.string().min(1, 'Action code cannot be empty')
+});
+
+/**
+ * Moves a failed log to the Dead Letter Queue (logs_failed) 
+ * so a human can review it later.
+ */
+async function moveToDeadLetterQueue(log: any, errorMessage: string) {
+  const { error: dlqError } = await supabase
+    .from('logs_failed')
+    .insert({
+      project_id: log.project_id,
+      original_payload: log.raw_payload,
+      error_reason: errorMessage
+    });
+
+  if (dlqError) {
+    console.error(`Failed to insert log ${log.id} into DLQ:`, dlqError);
+  }
+}
 
 export const startLogProcessor = () => {
   console.log('Log processor worker started...');
@@ -24,24 +52,38 @@ export const startLogProcessor = () => {
 
       for (const log of logs) {
         try {
-          const structuredLog = await processLogWithGemini(JSON.stringify(log.raw_payload));
+          // 1. Call Gemini (already constrained by responseSchema)
+          const rawResponse = await processLogWithGemini(JSON.stringify(log.raw_payload));
           
+          // 2. Validate the AI's output at runtime with Zod
+          const validData = AlertSchema.parse(rawResponse);
+
+          // 3. Success path — insert into processed logs
           const { error: insertError } = await supabase
             .from('logs_processed')
-            .insert([{ ...structuredLog, project_id: log.project_id }]);
+            .insert([{ ...validData, project_id: log.project_id }]);
             
           if (insertError) {
-            console.error('Error inserting processed log:', insertError);
-            continue;
+            throw new Error(`Supabase insert failed: ${insertError.message}`);
           }
           
+        } catch (processError: any) {
+          console.error(`Processing failed for log ${log.id}:`, processError);
+
+          // 4. Failure path — route to Dead Letter Queue
+          const reason = processError instanceof z.ZodError
+            ? `Zod validation failed: ${processError.issues.map((e: z.ZodIssue) => `${e.path.join('.')}: ${e.message}`).join(', ')}`
+            : processError.message || 'Unknown processing error';
+
+          await moveToDeadLetterQueue(log, reason);
+        } finally {
+          // 5. Always remove from pending — whether success or failure.
+          //    On success: it's in logs_processed. On failure: it's in logs_failed.
+          //    Either way, it must leave the queue to prevent infinite retries.
           await supabase
             .from('logs_pending')
             .delete()
             .eq('id', log.id);
-            
-        } catch (processError) {
-          console.error(`Failed to process log ${log.id}:`, processError);
         }
       }
     } catch (err) {

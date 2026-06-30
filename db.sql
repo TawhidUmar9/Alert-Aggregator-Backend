@@ -26,3 +26,12 @@ CREATE TABLE logs_processed (
   action_code TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- 4. The Dead Letter Queue 
+CREATE TABLE logs_failed (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+  original_payload JSONB NOT NULL,
+  error_reason TEXT NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
