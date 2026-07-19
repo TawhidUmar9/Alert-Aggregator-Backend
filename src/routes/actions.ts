@@ -1,23 +1,40 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { verifyMobileJWT } from '../middlewares/auth';
+import { loadDecryptedSshTargetForUser } from '../services/sshCredentialService';
 import { executeRemoteAction } from '../services/sshService';
 
 const router = Router();
 
-router.post('/execute', verifyMobileJWT, async (req, res) => {
-  try {
-    const { action_code, target } = req.body;
-    
-    if (!action_code || !target) {
-      return res.status(400).json({ error: 'action_code and target are required' });
-    }
+const ExecuteActionSchema = z.object({
+  action_code: z.string().trim().min(1).max(100),
+  project_id: z.string().uuid()
+});
 
-    const result = await executeRemoteAction(action_code, target);
-    
-    res.status(200).json({ message: 'Action executed successfully', result });
-  } catch (error) {
+router.post('/execute', verifyMobileJWT, async (req, res) => {
+  const input = ExecuteActionSchema.safeParse(req.body);
+  if (!input.success) {
+    return res.status(400).json({
+      error: 'Invalid request',
+      details: input.error.issues.map(issue => ({
+        field: issue.path.join('.'),
+        message: issue.message
+      }))
+    });
+  }
+
+  try {
+    const userId = (req as any).user.id as string;
+    const target = await loadDecryptedSshTargetForUser(userId, input.data.project_id);
+    const result = await executeRemoteAction(input.data.action_code, target);
+
+    return res.status(200).json({ message: 'Action executed successfully', result });
+  } catch (error: any) {
     console.error('Action execution error:', error);
-    res.status(500).json({ error: 'Failed to execute action' });
+    const status = typeof error?.status === 'number' ? error.status : 500;
+    return res.status(status).json({
+      error: status === 404 ? error.message : 'Failed to execute action'
+    });
   }
 });
 

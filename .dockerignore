@@ -1,0 +1,29 @@
+node_modules
+dist
+build
+npm-debug.log
+.npm
+.eslintcache
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Git
+.git
+.gitignore
+
+# Docs / meta
+README.md
+LICENSE
+
+# OS / IDE
+.DS_Store
+.vscode
+.idea
+
+# Docker
+Dockerfile
+.dockerignore
+docker-compose.yml

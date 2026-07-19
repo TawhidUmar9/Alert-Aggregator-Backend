@@ -17,7 +17,7 @@ The system receives raw infrastructure logs via a high-speed webhook, securely q
 
 ## Prerequisites
 
-- Node.js
+- Node.js 22 or newer
 - A Supabase project
 - A Google Gemini API key
 
@@ -30,30 +30,53 @@ PORT=3000
 SUPABASE_URL=your_supabase_url
 SUPABASE_SERVICE_KEY=your_supabase_service_key
 GEMINI_API_KEY=your_gemini_api_key
-JWT_SECRET=your_jwt_secret
+SSH_KEK_BASE64=base64_encoded_32_byte_key
+SSH_KEK_KEY_ID=local/v1
 ```
+
+Passwords are managed by Supabase Auth (`auth.users`), not the `profiles` table.
+SSH private keys are never stored in plaintext: each key is encrypted with a
+unique DEK, and that DEK is wrapped by `SSH_KEK_BASE64` (local stand-in for
+Vault/KMS).
 
 ## Setup and Installation
 
-1. Install dependencies:
+1. Run `db.sql` in the Supabase SQL editor to create the application tables,
+   profile synchronization trigger, relationships, indexes, and RLS policies.
+
+2. Install dependencies:
    ```bash
    npm install
    ```
 
-2. Start the development server:
+3. Start the development server:
    ```bash
    npm run dev
    ```
 
-3. Build for production:
+4. Build for production:
    ```bash
    npm run build
    ```
 
-4. Start the production server:
+5. Start the production server:
    ```bash
    npm start
    ```
+
+## Authentication API
+
+All request and response bodies use JSON.
+
+- `POST /api/auth/register` — accepts `email`, `password`, and `full_name`.
+- `POST /api/auth/login` — accepts `email` and `password`.
+- `POST /api/auth/refresh` — accepts `refresh_token` and rotates the session.
+- `POST /api/auth/logout` — requires `Authorization: Bearer <access_token>` and
+  revokes the user's sessions.
+
+Registration may return a `null` session when email confirmation is enabled in
+Supabase. The user must confirm their email before logging in. Access tokens are
+Supabase tokens and should be sent as Bearer tokens to protected API routes.
 
 ## Project Structure
 

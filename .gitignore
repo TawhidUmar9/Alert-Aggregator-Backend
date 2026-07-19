@@ -17,6 +17,9 @@ jspm_packages/
 dist/
 build/
 
+# Local project checklist
+TODO.md
+
 # Mac OS
 .DS_Store
 

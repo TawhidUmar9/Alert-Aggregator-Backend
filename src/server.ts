@@ -1,5 +1,6 @@
 import express from 'express';
 import dotenv from 'dotenv';
+import authRoutes from './routes/auth';
 import webhookRoutes from './routes/webhook';
 import actionRoutes from './routes/actions';
 import { startLogProcessor } from './workers/logProcessor';
@@ -18,6 +19,7 @@ app.get('/health', (req, res) => {
 });
 
 // Routes
+app.use('/api/auth', authRoutes);
 app.use('/api/webhook', webhookRoutes);
 app.use('/api/actions', actionRoutes);
 

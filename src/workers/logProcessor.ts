@@ -21,9 +21,11 @@ async function moveToDeadLetterQueue(log: any, errorMessage: string) {
   const { error: dlqError } = await supabase
     .from('logs_failed')
     .insert({
+      source_log_id: log.id,
       project_id: log.project_id,
       original_payload: log.raw_payload,
-      error_reason: errorMessage
+      error_reason: errorMessage,
+      attempt_count: log.attempt_count || 0
     });
 
   if (dlqError) {
@@ -61,7 +63,11 @@ export const startLogProcessor = () => {
           // 3. Success path — insert into processed logs
           const { error: insertError } = await supabase
             .from('logs_processed')
-            .insert([{ ...validData, project_id: log.project_id }]);
+            .insert([{
+              ...validData,
+              source_log_id: log.id,
+              project_id: log.project_id
+            }]);
             
           if (insertError) {
             throw new Error(`Supabase insert failed: ${insertError.message}`);
